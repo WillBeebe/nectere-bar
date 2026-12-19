@@ -1,0 +1,123 @@
+fari 4
+
+# Unified NectereBar Options & Context Menu surface.
+# Drives BOTH the SwiftUI popover footer Options Menu (`MenuContentView`)
+# AND the AppKit right-click status-bar `NSMenu` (`buildNSMenu`).
+# Compiled to Sources/NectereBar/FariOptionsMenuGen.swift via
+# `faric swift -namespace FariOptionsMenu`.
+
+record OptionsMenuModel
+    include_context_actions    : Bool
+    include_footer_actions     : Bool
+    is_refreshing              : Bool
+    can_refresh                : Bool
+    no_quota_snapshot          : Bool
+    no_mesh_snapshot           : Bool
+    is_probing_versions        : Bool
+    can_probe_versions         : Bool
+    has_watchdog_dry_run       : Bool
+    launch_at_login            : Bool
+    style_pro_and_third_party        : Bool
+    style_lowest_gemini_third_party  : Bool
+    style_all_groups           : Bool
+    style_lowest_overall       : Bool
+    style_icon_only            : Bool
+    badge_when_degraded        : Bool
+    badge_always               : Bool
+    badge_off                  : Bool
+    interval_one_min           : Bool
+    interval_five_min          : Bool
+    interval_ten_min           : Bool
+    interval_fifteen_min       : Bool
+    interval_thirty_min        : Bool
+end
+
+choice OptionsMenuIntent
+    RefreshNow
+    SelectStyleProAndThirdParty
+    SelectStyleLowestGeminiAndThirdParty
+    SelectStyleAllGroups
+    SelectStyleLowestOverall
+    SelectStyleIconOnly
+    SelectBadgeWhenDegraded
+    SelectBadgeAlways
+    SelectBadgeOff
+    SelectIntervalOneMin
+    SelectIntervalFiveMin
+    SelectIntervalTenMin
+    SelectIntervalFifteenMin
+    SelectIntervalThirtyMin
+    CopyQuotaSummary
+    CopyMeshSummary
+    CheckMeshVersions
+    CopyWatchdogDryRun
+    OpenConfig
+    ToggleLaunchAtLogin
+    QuitApp
+end
+
+export surface options_menu(m: OptionsMenuModel) emits OptionsMenuIntent
+    when m.include_context_actions
+        when m.is_refreshing
+            button(label="Refreshing...", text="Refreshing...", disabled=m.is_refreshing, activate=RefreshNow)
+        end
+        when m.can_refresh
+            button(label="Refresh Now", text="Refresh Now", activate=RefreshNow)
+        end
+        button(label="Copy Quota Summary", text="Copy Quota Summary", disabled=m.no_quota_snapshot, activate=CopyQuotaSummary)
+        button(label="Copy Mesh Summary", text="Copy Mesh Summary", disabled=m.no_mesh_snapshot, activate=CopyMeshSummary)
+        when m.is_probing_versions
+            button(label="Checking Versions...", text="Checking Versions...", disabled=m.is_probing_versions, activate=CheckMeshVersions)
+        end
+        when m.can_probe_versions
+            button(label="Check Mesh Versions", text="Check Mesh Versions", activate=CheckMeshVersions)
+        end
+        text(class="divider", value="-")
+    end
+
+    group(label="Menu Bar Display")
+        button(label="Gemini Pro & 3P", text="Gemini Pro & 3P", pressed=m.style_pro_and_third_party, activate=SelectStyleProAndThirdParty)
+        button(label="Lowest Gemini & 3P", text="Lowest Gemini & 3P", pressed=m.style_lowest_gemini_third_party, activate=SelectStyleLowestGeminiAndThirdParty)
+        button(label="All Groups (Compact)", text="All Groups (Compact)", pressed=m.style_all_groups, activate=SelectStyleAllGroups)
+        button(label="Lowest Overall", text="Lowest Overall", pressed=m.style_lowest_overall, activate=SelectStyleLowestOverall)
+        button(label="Icon Only", text="Icon Only", pressed=m.style_icon_only, activate=SelectStyleIconOnly)
+    end
+
+    group(label="Mesh Badge")
+        button(label="When Degraded", text="When Degraded", pressed=m.badge_when_degraded, activate=SelectBadgeWhenDegraded)
+        button(label="Always", text="Always", pressed=m.badge_always, activate=SelectBadgeAlways)
+        button(label="Off", text="Off", pressed=m.badge_off, activate=SelectBadgeOff)
+    end
+
+    group(label="Refresh Interval")
+        button(label="1 minute", text="1 minute", pressed=m.interval_one_min, activate=SelectIntervalOneMin)
+        button(label="5 minutes", text="5 minutes", pressed=m.interval_five_min, activate=SelectIntervalFiveMin)
+        button(label="10 minutes", text="10 minutes", pressed=m.interval_ten_min, activate=SelectIntervalTenMin)
+        button(label="15 minutes", text="15 minutes", pressed=m.interval_fifteen_min, activate=SelectIntervalFifteenMin)
+        button(label="30 minutes", text="30 minutes", pressed=m.interval_thirty_min, activate=SelectIntervalThirtyMin)
+    end
+
+    when m.include_footer_actions
+        text(class="divider", value="-")
+        button(label="Copy Quota Summary", text="Copy Quota Summary", disabled=m.no_quota_snapshot, activate=CopyQuotaSummary)
+        button(label="Copy Mesh Summary", text="Copy Mesh Summary", disabled=m.no_mesh_snapshot, activate=CopyMeshSummary)
+        button(label="Check Mesh Versions", text="Check Mesh Versions", disabled=m.is_probing_versions, activate=CheckMeshVersions)
+    end
+
+    when m.has_watchdog_dry_run
+        button(label="Copy Watchdog Dry-Run", text="Copy Watchdog Dry-Run", activate=CopyWatchdogDryRun)
+    end
+
+    button(label="Open Config...", text="Open Config...", activate=OpenConfig)
+
+    when m.include_footer_actions
+        text(class="divider", value="-")
+    end
+
+    button(label="Launch at Login", text="Launch at Login", pressed=m.launch_at_login, activate=ToggleLaunchAtLogin)
+
+    when m.include_context_actions
+        text(class="divider", value="-")
+        button(label="Quit NectereBar", text="Quit NectereBar", activate=QuitApp)
+    end
+end

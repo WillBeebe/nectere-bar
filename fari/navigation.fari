@@ -1,0 +1,87 @@
+fari 4
+
+# Checked navigation & placement policy picker surface + state machine.
+# Compiled to Sources/NectereBar/FariNavigationGen.swift via
+# `faric swift -namespace FariNavigation`.
+
+choice NavTabState
+    Quotas
+    Mesh
+    System
+    Experiments
+end
+
+choice NavIntent
+    SelectQuotas
+    SelectMesh
+    SelectSystem
+    SelectExperiments
+    SelectPolicyAuto
+    SelectPolicyPreferMesh
+    SelectPolicyLocalOnly
+    SelectPolicyMeshOnly
+end
+
+record NavigationModel
+    tab_quotas         : Bool
+    tab_mesh           : Bool
+    tab_system         : Bool
+    tab_experiments    : Bool
+    quota_alert        : Bool
+    mesh_alert         : Bool
+    system_alert       : Bool
+    experiments_alert  : Bool
+    show_policy_picker : Bool
+    saving_policy      : Bool
+    policy_auto        : Bool
+    policy_prefer_mesh : Bool
+    policy_local_only  : Bool
+    policy_mesh_only   : Bool
+end
+
+decision apply_nav(state: NavTabState, event: NavIntent) -> NavTabState ! {}
+    return match state | event
+        _ | SelectQuotas           -> Quotas
+        _ | SelectMesh             -> Mesh
+        _ | SelectSystem           -> System
+        _ | SelectExperiments      -> Experiments
+        _ | SelectPolicyAuto       -> state
+        _ | SelectPolicyPreferMesh -> state
+        _ | SelectPolicyLocalOnly  -> state
+        _ | SelectPolicyMeshOnly   -> state
+    end
+end
+
+export surface navigation(m: NavigationModel) emits NavIntent using apply_nav from Quotas
+    group(class="tab-bar", label="Navigation")
+        button(class=classes("tab", flag(m.tab_quotas, "selected"), flag(m.quota_alert, "alert")),
+               label="Quotas", text="Quotas", pressed=m.tab_quotas, activate=SelectQuotas)
+        button(class=classes("tab", flag(m.tab_mesh, "selected"), flag(m.mesh_alert, "alert")),
+               label="Mesh", text="Mesh", pressed=m.tab_mesh, activate=SelectMesh)
+        button(class=classes("tab", flag(m.tab_system, "selected"), flag(m.system_alert, "alert")),
+               label="System", text="System", pressed=m.tab_system, activate=SelectSystem)
+        button(class=classes("tab", flag(m.tab_experiments, "selected"), flag(m.experiments_alert, "alert")),
+               label="Exp", text="Exp", pressed=m.tab_experiments, activate=SelectExperiments)
+    end
+
+    when m.show_policy_picker
+        group(class="policy-picker", label="Placement Policy")
+            button(class=classes("policy", flag(m.policy_auto, "selected")),
+                   label="Auto", text="Auto",
+                   title="Keep light work local when idle; offload heavy or busy loads.",
+                   pressed=m.policy_auto, disabled=m.saving_policy, activate=SelectPolicyAuto)
+            button(class=classes("policy", flag(m.policy_prefer_mesh, "selected")),
+                   label="Mesh", text="Mesh",
+                   title="Prefer eligible remote peers; fall back to local if unavailable.",
+                   pressed=m.policy_prefer_mesh, disabled=m.saving_policy, activate=SelectPolicyPreferMesh)
+            button(class=classes("policy", flag(m.policy_local_only, "selected")),
+                   label="Local", text="Local",
+                   title="Run all new workers locally on this machine.",
+                   pressed=m.policy_local_only, disabled=m.saving_policy, activate=SelectPolicyLocalOnly)
+            button(class=classes("policy", flag(m.policy_mesh_only, "selected")),
+                   label="Mesh Only", text="Mesh Only",
+                   title="Require an eligible remote peer (fail closed if none).",
+                   pressed=m.policy_mesh_only, disabled=m.saving_policy, activate=SelectPolicyMeshOnly)
+        end
+    end
+end

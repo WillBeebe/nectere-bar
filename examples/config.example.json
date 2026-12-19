@@ -1,0 +1,22 @@
+{
+  "ssh_binary": "/usr/bin/ssh",
+  "local_repo_dir": "~/repos/nectere",
+  "upstream_repo_url": "https://github.com/WillBeebe/nectere.git",
+  "upstream_branch": "main",
+  "terminal_app": "auto",
+  "host_aliases": {
+    "edge-node": "edge-ssh-alias"
+  },
+  "ignored_peers": [],
+  "remote_plugin_dirs": [
+    "$HOME/.gemini/config/plugins/nectere",
+    "$HOME/.local/share/nectere"
+  ],
+  "remote_update_command": "set -euo pipefail; cd \"$HOME/repos/nectere\" && git pull --ff-only && make build",
+  "remote_restart_command": "set -euo pipefail; dag-ctl daemon restart",
+  "remote_disk_check_command": "df -h \"$HOME\"; free -h 2>/dev/null || vm_stat",
+  "bridge_recovery_label": "Copy daemon status",
+  "bridge_recovery_command": "dag-ctl daemon status",
+  "peer_recovery_label": "Copy peer SSH",
+  "peer_recovery_command": "ssh {host} true"
+}

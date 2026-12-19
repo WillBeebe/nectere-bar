@@ -1,0 +1,439 @@
+fari 4
+
+# NectereBar canonical application state, threshold rules, and maintenance
+# state machines. Compiled to Sources/NectereKit/FariAppStateGen.swift via
+# `faric swift -namespace FariAppState`.
+
+export choice PopoverTab derives Data, Eq
+    Quotas
+    Mesh
+    System
+    Experiments
+end
+
+export choice QuotaSubTab derives Data, Eq
+    Local
+    Router
+end
+
+export choice MeshSubView derives Data, Eq
+    Nodes
+    Caches
+end
+
+export choice MenuBarStyle derives Data, Eq
+    ProAndThirdParty
+    LowestGeminiAndThirdParty
+    AllGroups
+    LowestOverall
+    IconOnly
+end
+
+export choice QuotaCategory derives Data, Eq
+    Gemini
+    ThirdParty
+    Other
+end
+
+export choice ThirdPartyComposition derives Data, Eq
+    ClaudeOnly
+    OpenAIOnly
+    MixedClaudeOpenAI
+    GenericThirdParty
+end
+
+export choice QuotaBucketKind derives Data, Eq
+    ThirdPartyWTU
+    AnthropicThirdParty
+    OpenAIThirdParty
+    GeminiProNext
+    GeminiFlashNext
+    GeminiFlash
+    GeminiFlashLite
+    Unknown
+end
+
+export choice MeshBadgeMode derives Data, Eq
+    WhenDegraded
+    Always
+    Off
+end
+
+export choice RefreshInterval derives Data, Eq
+    OneMin
+    FiveMin
+    TenMin
+    FifteenMin
+    ThirtyMin
+end
+
+export choice PlacementPolicy derives Data, Eq
+    AutoResource
+    PreferMesh
+    LocalOnly
+    MeshOnly
+end
+
+export choice SchedulingMode derives Data, Eq
+    Schedulable
+    Deprioritized
+    Drained
+end
+
+export choice PeerHealth derives Data, Eq
+    Online
+    Drained
+    EdgeOnly
+    Reconnecting
+    Offline
+end
+
+export choice MeshStatus derives Data, Eq
+    Healthy
+    Degraded
+    Reconnecting
+    Unconfigured
+end
+
+export choice AlertTone derives Data, Eq
+    Positive
+    Warning
+    Critical
+    Accent
+    Info
+    Muted
+end
+
+export choice GaugeLevel derives Data, Eq
+    Empty
+    Low
+    Medium
+    High
+    Full
+end
+
+export choice UpdateStage derives Data, Eq
+    Idle
+    ConfirmingBusy
+    Running
+    LaunchedInTerminal
+    Succeeded
+    Failed
+end
+
+export choice UpdateEvent derives Data, Eq
+    RequestIdle
+    RequestBusy
+    Confirm
+    Cancel
+    LaunchTerminal
+    CompleteOk
+    CompleteFail
+    Dismiss
+end
+
+export choice MaintenanceStep derives Data, Eq
+    Pending
+    Draining
+    WaitingActive
+    Executing
+    Verifying
+    Restoring
+    Done
+    Failed
+    Aborted
+end
+
+export choice MaintenanceEvent derives Data, Eq
+    BeginDrain
+    DrainApplied
+    ActiveZero
+    ActionDone
+    VerifyOk
+    RestoreDone
+    Fail
+    Abort
+    Reset
+end
+
+# Quota remaining percentage -> semantic alert tone (<=15% red, <=40% orange, else green).
+export decision quota_tone(pct: Range<0, 100>) -> AlertTone ! {}
+    return match pct
+        0..15  -> AlertTone.Critical
+        16..40 -> AlertTone.Warning
+        _      -> AlertTone.Positive
+    end
+end
+
+# Quota remaining percentage -> menu bar gauge icon tier.
+export decision quota_gauge_level(pct: Range<0, 100>) -> GaugeLevel ! {}
+    return match pct
+        0..15  -> GaugeLevel.Empty
+        16..50 -> GaugeLevel.Low
+        51..85 -> GaugeLevel.High
+        _      -> GaugeLevel.Full
+    end
+end
+
+# Peer health classification -> semantic color tone.
+export decision peer_health_tone(kind: PeerHealth) -> AlertTone ! {}
+    return match kind
+        Online       -> AlertTone.Positive
+        Drained      -> AlertTone.Accent
+        EdgeOnly     -> AlertTone.Info
+        Reconnecting -> AlertTone.Warning
+        Offline      -> AlertTone.Critical
+    end
+end
+
+# Overall mesh status -> semantic color tone.
+export decision mesh_status_tone(status: MeshStatus) -> AlertTone ! {}
+    return match status
+        Healthy      -> AlertTone.Positive
+        Degraded     -> AlertTone.Warning
+        Reconnecting -> AlertTone.Warning
+        Unconfigured -> AlertTone.Muted
+    end
+end
+
+# Refresh interval choice -> polling cadence in seconds.
+export decision refresh_interval_seconds(interval: RefreshInterval) -> UInt ! {}
+    return match interval
+        OneMin     -> 60
+        FiveMin    -> 300
+        TenMin     -> 600
+        FifteenMin -> 900
+        ThirtyMin  -> 1800
+    end
+end
+
+# Whether the menu bar should append the compact mesh status badge.
+export decision show_mesh_badge(mode: MeshBadgeMode, has_issue: Bool, configured: Bool) -> Bool ! {}
+    return match mode | has_issue | configured
+        Off          | _     | _     -> false
+        WhenDegraded | true  | _     -> true
+        WhenDegraded | false | _     -> false
+        Always       | _     | true  -> true
+        Always       | true  | false -> true
+        Always       | false | false -> false
+    end
+end
+
+# Whether the Quotas tab should display an orange alert indicator dot.
+export decision quota_alert_active(has_error: Bool, lowest_pct: Range<0, 100>) -> Bool ! {}
+    if has_error
+        return true
+    end
+    return lowest_pct <= 15
+end
+
+# Whether spillover recommendation banners apply under the current placement policy.
+export decision policy_allows_spillover(policy: PlacementPolicy) -> Bool ! {}
+    return match policy
+        AutoResource -> true
+        LocalOnly    -> true
+        PreferMesh   -> false
+        MeshOnly     -> false
+    end
+end
+
+# Whether local quota should recommend spilling over to a remote peer.
+export refrain spillover_recommended(
+    policy: PlacementPolicy,
+    local_pct: Range<0, 100>,
+    remote_pct: Range<0, 100>,
+    floor_pct: Range<20, 95>
+) -> Bool ! {}
+    if not policy_allows_spillover(policy)
+        return false
+    end
+    if remote_pct <= local_pct
+        return false
+    end
+    let delta = remote_pct - local_pct
+    if delta >= 12
+        return true
+    end
+    if local_pct < floor_pct and delta >= 5
+        return true
+    end
+    return false
+end
+
+# Whether a QuotaGroupRow should offer a "Mesh N% ->" shortcut link.
+export refrain should_show_mesh_link(local_pct: Range<0, 100>, remote_pct: Range<0, 100>) -> Bool ! {}
+    if remote_pct < local_pct
+        return false
+    end
+    return remote_pct - local_pct >= 8
+end
+
+# Whether a peer's scheduling mode can be toggled to Avoid in QuotaRouterView.
+export decision can_avoid_peer(online: Bool, is_edge: Bool, mode: SchedulingMode) -> Bool ! {}
+    return match online | is_edge | mode
+        false | _    | _             -> false
+        true  | true | _             -> false
+        true  | false | Drained      -> false
+        true  | false | Schedulable  -> true
+        true  | false | Deprioritized -> true
+    end
+end
+
+# Checked state machine for per-node software update phases.
+export decision next_update_stage(stage: UpdateStage, event: UpdateEvent) -> UpdateStage ! {}
+    return match stage | event
+        Idle               | RequestIdle    -> UpdateStage.Running
+        Idle               | RequestBusy    -> UpdateStage.ConfirmingBusy
+        Idle               | LaunchTerminal -> UpdateStage.LaunchedInTerminal
+        ConfirmingBusy     | Confirm        -> UpdateStage.Running
+        ConfirmingBusy     | Cancel         -> UpdateStage.Idle
+        ConfirmingBusy     | LaunchTerminal -> UpdateStage.LaunchedInTerminal
+        Running            | CompleteOk     -> UpdateStage.Succeeded
+        Running            | CompleteFail   -> UpdateStage.Failed
+        Running            | Cancel         -> UpdateStage.Idle
+        LaunchedInTerminal | Dismiss        -> UpdateStage.Idle
+        Succeeded          | RequestIdle    -> UpdateStage.Running
+        Succeeded          | RequestBusy    -> UpdateStage.ConfirmingBusy
+        Succeeded          | Dismiss        -> UpdateStage.Idle
+        Failed             | RequestIdle    -> UpdateStage.Running
+        Failed             | RequestBusy    -> UpdateStage.ConfirmingBusy
+        Failed             | Dismiss        -> UpdateStage.Idle
+        _                  | Dismiss        -> UpdateStage.Idle
+        _                  | _              -> stage
+    end
+end
+
+# Checked state machine for guided drain -> execute -> verify -> restore maintenance pipelines.
+export decision next_maintenance_step(step: MaintenanceStep, event: MaintenanceEvent) -> MaintenanceStep ! {}
+    return match step | event
+        _             | Reset        -> MaintenanceStep.Pending
+        _             | Abort        -> MaintenanceStep.Aborted
+        _             | Fail         -> MaintenanceStep.Failed
+        Pending       | BeginDrain   -> MaintenanceStep.Draining
+        Draining      | DrainApplied -> MaintenanceStep.WaitingActive
+        WaitingActive | ActiveZero   -> MaintenanceStep.Executing
+        Executing     | ActionDone   -> MaintenanceStep.Verifying
+        Verifying     | VerifyOk     -> MaintenanceStep.Restoring
+        Restoring     | RestoreDone  -> MaintenanceStep.Done
+        _             | _            -> step
+    end
+end
+
+# Third-party (Claude & OpenAI) and Gemini quota classification and UI labels.
+export decision classify_quota_category(
+    has_gemini: Bool,
+    has_third_party_name: Bool,
+    has_claude: Bool,
+    has_openai: Bool,
+    has_3p_bucket: Bool
+) -> QuotaCategory ! {}
+    return match has_gemini | has_third_party_name | has_claude | has_openai | has_3p_bucket
+        _     | true  | _     | _     | _     -> QuotaCategory.ThirdParty
+        _     | _     | true  | _     | _     -> QuotaCategory.ThirdParty
+        _     | _     | _     | true  | _     -> QuotaCategory.ThirdParty
+        _     | _     | _     | _     | true  -> QuotaCategory.ThirdParty
+        true  | false | false | false | false -> QuotaCategory.Gemini
+        false | false | false | false | false -> QuotaCategory.Other
+    end
+end
+
+export decision third_party_composition(has_claude: Bool, has_openai: Bool) -> ThirdPartyComposition ! {}
+    return match has_claude | has_openai
+        true  | true  -> ThirdPartyComposition.MixedClaudeOpenAI
+        true  | false -> ThirdPartyComposition.ClaudeOnly
+        false | true  -> ThirdPartyComposition.OpenAIOnly
+        false | false -> ThirdPartyComposition.GenericThirdParty
+    end
+end
+
+export decision third_party_display_override(
+    comp: ThirdPartyComposition,
+    name_is_specific: Bool
+) -> Utf8<0, 32> ! {}
+    return match name_is_specific | comp
+        true  | _                 -> ""
+        false | ClaudeOnly        -> "Claude"
+        false | OpenAIOnly        -> "OpenAI"
+        false | MixedClaudeOpenAI -> ""
+        false | GenericThirdParty -> ""
+    end
+end
+
+export decision third_party_subtitle_badge(
+    comp: ThirdPartyComposition,
+    name_is_specific: Bool
+) -> Utf8<0, 32> ! {}
+    return match name_is_specific | comp
+        true  | _                 -> ""
+        false | MixedClaudeOpenAI -> "Claude & OpenAI"
+        false | ClaudeOnly        -> ""
+        false | OpenAIOnly        -> ""
+        false | GenericThirdParty -> ""
+    end
+end
+
+export decision third_party_short_code(comp: ThirdPartyComposition) -> Utf8<1, 8> ! {}
+    return match comp
+        MixedClaudeOpenAI -> "3P"
+        GenericThirdParty -> "3P"
+        ClaudeOnly        -> "C"
+        OpenAIOnly        -> "OA"
+    end
+end
+
+export decision quota_section_title(category: QuotaCategory) -> Utf8<1, 32> ! {}
+    return match category
+        Gemini     -> "GEMINI"
+        ThirdParty -> "THIRD-PARTY"
+        Other      -> "OTHER"
+    end
+end
+
+export decision bucket_short_label(kind: QuotaBucketKind) -> Utf8<0, 32> ! {}
+    return match kind
+        ThirdPartyWTU       -> "3P Models"
+        AnthropicThirdParty -> "Claude"
+        OpenAIThirdParty    -> "OpenAI"
+        GeminiProNext       -> "Pro Next"
+        GeminiFlashNext     -> "Flash Next"
+        GeminiFlash         -> "Flash"
+        GeminiFlashLite     -> "Flash Lite"
+        Unknown             -> ""
+    end
+end
+
+export decision bucket_detail_label(kind: QuotaBucketKind) -> Utf8<0, 48> ! {}
+    return match kind
+        ThirdPartyWTU       -> "Third-Party (Claude & OpenAI)"
+        AnthropicThirdParty -> "Claude"
+        OpenAIThirdParty    -> "OpenAI"
+        GeminiProNext       -> "Gemini Pro Next"
+        GeminiFlashNext     -> "Gemini Flash Next"
+        GeminiFlash         -> "Gemini Flash"
+        GeminiFlashLite     -> "Gemini Flash Lite"
+        Unknown             -> ""
+    end
+end
+
+export decision bucket_sort_rank(kind: QuotaBucketKind) -> Range<0, 8> ! {}
+    return match kind
+        ThirdPartyWTU       -> 0
+        AnthropicThirdParty -> 1
+        OpenAIThirdParty    -> 2
+        GeminiProNext       -> 3
+        GeminiFlashNext     -> 4
+        GeminiFlash         -> 5
+        GeminiFlashLite     -> 6
+        Unknown             -> 7
+    end
+end
+
+export decision menu_bar_style_label(style: MenuBarStyle) -> Utf8<1, 40> ! {}
+    return match style
+        ProAndThirdParty          -> "Gemini Pro & 3P"
+        LowestGeminiAndThirdParty -> "Lowest Gemini & 3P"
+        AllGroups                 -> "All Groups (Compact)"
+        LowestOverall             -> "Lowest Overall"
+        IconOnly                  -> "Icon Only"
+    end
+end
